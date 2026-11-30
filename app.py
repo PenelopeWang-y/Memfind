@@ -919,6 +919,53 @@ with tabs[1]:
         if DB_PATH.exists(): DB_PATH.unlink()
         init_db()
         st.rerun()
+    # ===== 设备故障联动测试 =====
+st.subheader("设备故障模拟测试")
+
+def set_demo_equipment_status(name, status, note):
+    with db() as c:
+        cursor = c.execute(
+            """
+            UPDATE equipment
+            SET status = ?, note = ?
+            WHERE name = ?
+            """,
+            (status, note, name)
+        )
+
+    if cursor.rowcount == 0:
+        st.error(f"没有找到设备：{name}")
+    else:
+        st.success(f"{name}状态已修改为：{status}")
+
+
+col1, col2, col3 = st.columns(3)
+
+with col1:
+    if st.button("模拟装配线故障"):
+        set_demo_equipment_status(
+            "装配线2号",
+            "待检修",
+            "模拟故障：设备振动异常"
+        )
+
+with col2:
+    if st.button("恢复装配线"):
+        set_demo_equipment_status(
+            "装配线2号",
+            "运行",
+            "设备维修完成，恢复运行"
+        )
+
+with col3:
+    if st.button("模拟包装机故障"):
+        set_demo_equipment_status(
+            "包装机3号",
+            "待检修",
+            "模拟故障：设备异常停机"
+        )
+
+st.divider()
 
 with tabs[2]:
     # ===== BOM模块测试 =====
