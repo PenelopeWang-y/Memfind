@@ -633,6 +633,47 @@ test_q = "明天有一个紧急订单，但是装配设备出现故障，原材�
 print("识别结果：", detect_agents(test_q))
 init_db()
 
+# ===== BOM模块测试 =====
+
+st.divider()
+st.subheader("BOM物料需求计算测试")
+
+if st.button("开始BOM测试"):
+
+    bom_results = calculate_bom_requirements()
+
+    if not bom_results:
+        st.warning("没有查询到BOM数据，请检查订单和BOM关系。")
+
+    else:
+        st.success("BOM计算函数执行成功！")
+
+        test_data = []
+
+        for item in bom_results:
+            test_data.append({
+                "物料编号": item["sku"],
+                "物料名称": item["material"],
+                "订单需求": item["total_required"],
+                "当前库存": item["stock"],
+                "实际缺料": item["shortage"],
+                "安全库存": item["safety_stock"],
+                "安全库存缺口": item["safety_gap"]
+            })
+
+        st.dataframe(test_data, use_container_width=True)
+
+        st.write("测试汇总")
+
+        total_shortage = sum(
+            x["shortage"] for x in bom_results
+        )
+
+        st.metric("实际缺料总量", total_shortage)
+
+        st.success("BOM物料需求测试完成！")
+
+
 st.markdown("""
 <style>
 .block-container {padding-top: 1.5rem; max-width: 1400px;}
