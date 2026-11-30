@@ -357,6 +357,118 @@ def run_agent(q, forced_agent=None):
     log(agent, q+" | "+answer[:500])
     return agent, answer, logs
 
+
+def build_decision_summary():
+    """综合设备、库存和订单数据，生成可解释的风险决策建议。"""
+
+    with db() as c:
+        equipment = c.execute(
+            "SELECT * FROM equipment"
+        ).fetchall()
+
+        materials = c.execute(
+            "SELECT * FROM materials"
+        ).fetchall()
+
+        orders = c.execute("""
+            SELECT * FROM orders
+            ORDER BY
+            CASE priority WHEN '高' THEN 0 ELSE 1 END,
+            due
+        """).fetchall()
+
+    lines = []
+    lines.append("一、综合风险识别")
+
+    # 1. 设备风险
+    equipment_risks = [
+        r for r in equipment
+        if r["status"] != "运行"
+        or r["vibration"] >= 5
+        or r["temperature"] >= 75
+    ]
+
+    if equipment_risks:
+        lines.append("【设备风险】")
+        for r in equipment_risks:
+            lines.append(
+                f"- {r['id']} {r['name']}："
+                f"状态={r['status']}，"
+                f"温度={r['temperature']}℃，"
+                f"振动={r['vibration']}"
+            )
+    else:
+        lines.append("【设备风险】未发现明显异常")
+
+    # 2. 物料风险
+    material_risks = [
+        r for r in materials
+        if r["stock"] < r["safety_stock"]
+    ]
+
+    if material_risks:
+        lines.append("【物料风险】")
+        for r in material_risks:
+            gap = r["safety_stock"] - r["stock"]
+            lines.append(
+                f"- {r['sku']} {r['name']}："
+                f"库存不足，低于安全库存 {gap} 件，"
+                f"供应商={r['supplier']}，"
+                f"采购交期={r['lead_days']}天"
+            )
+    else:
+        lines.append("【物料风险】库存均达到安全库存")
+
+    # 3. 订单优先级
+    lines.append("【订单优先级】")
+    for r in orders:
+        lines.append(
+            f"- {r['id']} {r['product']} × {r['quantity']}："
+            f"交期={r['due']}，"
+            f"优先级={r['priority']}，"
+            f"状态={r['status']}"
+        )
+
+    # 4. 综合决策建议
+    lines.append("\n二、Master Agent综合决策")
+
+    if equipment_risks:
+        lines.append(
+            "1. 设备：优先安排异常设备检查，"
+            "确认维修完成前不建议将新任务分配给该设备。"
+        )
+
+    if material_risks:
+        lines.append(
+            "2. 供应链：对低于安全库存的物料启动补货评估，"
+            "并核实供应商交期。"
+        )
+
+    high_orders = [
+        r for r in orders
+        if r["priority"] == "高"
+    ]
+
+    if high_orders:
+        lines.append(
+            "3. 排产：优先评估高优先级订单，"
+            "同时核对设备和物料约束。"
+        )
+
+    lines.append(
+        "4. 执行前置条件：需要进一步核实订单与物料的BOM关系、"
+        "工艺路线、设备产能及维修时间，"
+        "再形成可执行生产计划。"
+    )
+
+    lines.append(
+        "\n说明：以上为基于SQLite演示数据的规则决策，"
+        "物料安全库存缺口不等于订单实际需求量。"
+    )
+
+    return "\n".join(lines)
+
+
 def dispatch_agents(q):
     """Master Agent规划后，按顺序调用各业务Agent并汇总结果。"""
     planned = plan_agents(q)
@@ -379,11 +491,16 @@ def dispatch_agents(q):
         combined_logs.extend(agent_logs)
 
     combined_logs.append("Master Agent：已收集全部子Agent结果并完成汇总。")
+    decision_result = build_decision_summary()
+    combined_logs.append(
+    "Master Agent：综合设备、库存和订单结果，生成风险决策建议。"
+)
     combined_answer = (
-        "已完成多Agent协同分析。以下结果基于当前SQLite演示数据：\n\n"
-        + "\n\n".join(sections)
-        + "\n\n综合建议：先核实设备可用性与物料到货时间，再据此调整订单优先级和生产计划。"
-    )
+    "已完成多Agent协同分析。以下结果基于当前SQLite演示数据：\n\n"
+    + "\n\n".join(sections)
+    + "\n\n【综合决策报告】\n"
+    + decision_result
+)
     log("多Agent协同执行", q + " | 已调用：" + "、".join(planned))
     return "多Agent协同执行", combined_answer, combined_logs
 
