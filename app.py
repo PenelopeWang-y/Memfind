@@ -940,6 +940,16 @@ def set_demo_equipment_status(name, status, note):
 
 
 col1, col2, col3 = st.columns(3)
+if st.button("恢复全部设备正常状态"):
+    with db() as c:
+        c.execute("""
+            UPDATE equipment
+            SET status = '运行',
+                note = '设备状态正常'
+        """)
+
+    st.success("全部设备已恢复正常！")
+    st.rerun()
 
 with col1:
     if st.button("模拟装配线故障"):
