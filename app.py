@@ -348,8 +348,8 @@ def run_agent(q, forced_agent=None):
         logs += ["质量Agent：统计批次抽检与缺陷记录。","质量规则：按不良数量排序，计算模拟不良率。"]
     elif agent == "供应链优化Agent":
         with db() as c: rows=c.execute("SELECT * FROM materials ORDER BY stock*1.0/CASE WHEN safety_stock=0 THEN 1 ELSE safety_stock END ASC").fetchall()
-        answer="库存与采购建议（演示数据）：\\n"+ "\\n".join([f"- {r['sku']} {r['name']}：库存 {r['stock']}，安全库存 {r['safety_stock']}，交期 {r['lead_days']}天，供应商：{r['supplier']}；"+("低于安全库存，建议评估补货" if r['stock']<r['safety_stock'] else "库存暂高于安全库存") for r in rows])
-        answer += "\\n采购量需结合未来订单需求和供应商最小起订量进一步计算。"
+        answer="库存与采购建议（演示数据）：\n"+ "\n".join([f"- {r['sku']} {r['name']}：库存 {r['stock']}，安全库存 {r['safety_stock']}，交期 {r['lead_days']}天，供应商：{r['supplier']}；"+("低于安全库存，建议评估补货" if r['stock']<r['safety_stock'] else "库存暂高于安全库存") for r in rows])
+        answer += "\n采购量需结合未来订单需求和供应商最小起订量进一步计算。"
         logs += ["供应链Agent：检查库存与安全库存阈值。","供应链规则：识别低于安全库存的物料。"]
     else:
         answer = "暂时无法识别具体业务类型。请补充设备、订单、库存、质量或物品位置等关键词。"
