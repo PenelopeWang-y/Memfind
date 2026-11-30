@@ -20,6 +20,25 @@ def init_db():
             zone TEXT, shelf TEXT, level TEXT, slot TEXT, batch TEXT,
             quantity INTEGER DEFAULT 0, updated_at TEXT
         )""")
+        
+        c.execute("""CREATE TABLE IF NOT EXISTS bom(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            product TEXT NOT NULL,
+            sku TEXT NOT NULL,
+            qty_per_unit REAL NOT NULL,
+            FOREIGN KEY(sku) REFERENCES materials(sku)
+        )""")
+
+        if c.execute("SELECT COUNT(*) FROM bom").fetchone()[0] == 0:
+            c.executemany(
+                "INSERT INTO bom(product, sku, qty_per_unit) VALUES(?,?,?)",
+                [
+                    ("连接器组件", "SKU-01", 1),
+                    ("密封组件", "SKU-02", 1),
+                    ("传感器组件", "SKU-03", 1)
+                ]
+            )
+
         c.execute("""CREATE TABLE IF NOT EXISTS events(
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             event_type TEXT, content TEXT, created_at TEXT
@@ -77,6 +96,74 @@ def log(kind, content):
 def item_rows():
     with db() as c:
         return c.execute("SELECT * FROM items ORDER BY id DESC").fetchall()
+
+
+def calculate_bom_requirements():
+    """根据订单和BOM计算物料总需求"""
+
+    with db() as c:
+        orders = c.execute("""
+            SELECT
+                o.id AS order_id,
+                o.product,
+                o.quantity,
+                o.priority,
+                o.due,
+                b.sku,
+                b.qty_per_unit,
+                m.name AS material_name,
+                m.stock,
+                m.safety_stock,
+                m.lead_days,
+                m.supplier
+            FROM orders o
+            JOIN bom b ON o.product = b.product
+            JOIN materials m ON b.sku = m.sku
+        """).fetchall()
+
+    result = {}
+
+    for r in orders:
+        sku = r["sku"]
+        required = r["quantity"] * r["qty_per_unit"]
+
+        if sku not in result:
+            result[sku] = {
+                "sku": sku,
+                "material": r["material_name"],
+                "total_required": 0,
+                "stock": r["stock"],
+                "safety_stock": r["safety_stock"],
+                "lead_days": r["lead_days"],
+                "supplier": r["supplier"],
+                "orders": []
+            }
+
+        result[sku]["total_required"] += required
+
+        result[sku]["orders"].append({
+            "order_id": r["order_id"],
+            "quantity": r["quantity"],
+            "required": required,
+            "priority": r["priority"],
+            "due": r["due"]
+        })
+
+    for item in result.values():
+        item["shortage"] = max(
+            0, item["total_required"] - item["stock"]
+        )
+
+        item["remaining_stock"] = max(
+            0, item["stock"] - item["total_required"]
+        )
+
+        item["safety_gap"] = max(
+            0, item["safety_stock"] - item["stock"]
+        )
+
+    return list(result.values())
+
 
 
 def find_items(q):
