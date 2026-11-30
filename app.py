@@ -709,8 +709,7 @@ with tabs[1]:
 
 with tabs[2]:
     # ===== BOM模块测试 =====
-
-st.divider()
+    st.divider()
 st.subheader("BOM物料需求计算测试")
 
 if st.button("开始BOM测试"):
