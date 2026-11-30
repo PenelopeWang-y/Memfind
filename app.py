@@ -211,6 +211,44 @@ def generate_dynamic_production_plan():
             "qty_per_unit": float(b["qty_per_unit"])
         })
 
+        # 产品与生产设备关联关系（演示工艺配置）
+    product_equipment = {
+        "连接器组件": ["装配线2号"],
+        "传感器组件": ["注塑机1号"],
+        "密封组件": ["包装机3号"]
+    }
+
+    # 建立设备状态字典
+    equipment_map = {
+        str(e["name"]): e for e in equipment
+    }
+
+    # 识别不可用设备
+    unavailable_equipment = {}
+
+    abnormal_status = [
+        "故障", "待检修", "停机", "维修中", "异常"
+    ]
+
+    for equipment_name in set(
+        name
+        for names in product_equipment.values()
+        for name in names
+    ):
+        e = equipment_map.get(equipment_name)
+
+        if e is None:
+            unavailable_equipment[equipment_name] = "未找到设备状态记录"
+            continue
+
+        status = str(e["status"] or "")
+        note = str(e["note"] or "")
+
+        if any(word in status for word in abnormal_status):
+            unavailable_equipment[equipment_name] = (
+                f"设备状态异常：{status}"
+            )
+            
     # 订单优先级
     priority_map = {
         "高": 0,
@@ -252,7 +290,21 @@ def generate_dynamic_production_plan():
         reasons = []
         requirements = []
         can_produce = True
+             # 检查订单关联设备
+        required_equipment = product_equipment.get(product, [])
+        if not required_equipment:
+            can_produce = False
+            reasons.append("未配置产品生产设备")
+        blocked_equipment = []
+        for equipment_name in required_equipment:
+            if equipment_name in unavailable_equipment:
+                can_produce = False
+                blocked_equipment.append(equipment_name)
 
+                reasons.append(
+                    f"{equipment_name}不可用："
+                    f"{unavailable_equipment[equipment_name]}"
+                )
         if not bom_items:
             can_produce = False
             reasons.append("未找到产品BOM关系")
@@ -281,14 +333,12 @@ def generate_dynamic_production_plan():
                     f"{stock_map[sku]['name']}缺料{shortage:g}"
                 )
 
-        # 只有全部物料充足才模拟预留
+        # 只有设备可用且全部物料充足才模拟预留
         if can_produce:
             for item in requirements:
                 remaining_stock[item["sku"]] -= item["required"]
-
             status = "可排产"
-            reason = "订单BOM物料需求满足"
-
+            reason = "设备正常，订单BOM物料需求满足"
         else:
             status = "暂缓排产"
             reason = "；".join(reasons)
@@ -297,6 +347,12 @@ def generate_dynamic_production_plan():
             "订单编号": order["id"],
             "产品": product,
             "订单数量": quantity,
+            "关联设备": "、".join(required_equipment),
+            "设备检查": (
+                "设备异常"
+                if blocked_equipment
+                else "设备正常"
+            ),
             "优先级": order["priority"],
             "交付时间": order["due"],
             "排产建议": status,
