@@ -281,8 +281,8 @@ def plan_agents(q):
     return selected
 
 
-def run_agent(q):
-    agent=classify(q)
+def run_agent(q, forced_agent=None):
+    agent = forced_agent or classify(q)
     logs=[f"Master Agent：识别用户请求，初步分派至 {agent}。"]
    
     if agent == "空间记忆Agent":
@@ -357,6 +357,37 @@ def run_agent(q):
     log(agent, q+" | "+answer[:500])
     return agent, answer, logs
 
+def dispatch_agents(q):
+    """Master Agent规划后，按顺序调用各业务Agent并汇总结果。"""
+    planned = plan_agents(q)
+
+    if len(planned) < 2:
+        return run_agent(q)
+
+    combined_logs = [
+        "Master Agent：识别到复杂制造任务。",
+        f"Task Planner：拆解为 {len(planned)} 个子任务。",
+    ]
+    sections = []
+
+    for index, agent_name in enumerate(planned, 1):
+        combined_logs.append(
+            f"Agent Dispatcher：正在调用第 {index}/{len(planned)} 个子任务：{agent_name}。"
+        )
+        actual_agent, result, agent_logs = run_agent(q, forced_agent=agent_name)
+        sections.append(f"【{actual_agent}执行结果】\\n{result}")
+        combined_logs.extend(agent_logs)
+
+    combined_logs.append("Master Agent：已收集全部子Agent结果并完成汇总。")
+    combined_answer = (
+        "已完成多Agent协同分析。以下结果基于当前SQLite演示数据：\\n\\n"
+        + "\\n\\n".join(sections)
+        + "\\n\\n综合建议：先核实设备可用性与物料到货时间，再据此调整订单优先级和生产计划。"
+    )
+    log("多Agent协同执行", q + " | 已调用：" + "、".join(planned))
+    return "多Agent协同执行", combined_answer, combined_logs
+
+
 init_db()
 
 st.markdown("""
@@ -390,25 +421,7 @@ with tabs[0]:
     if "history" not in st.session_state: st.session_state.history=[]
     q=st.chat_input("例如：帮我找红色急件箱，它在哪个货架？")
     if q:
-        planned_agents = plan_agents(q)
-        if len(planned_agents) >= 2:
-            agent = "多Agent协同规划"
-            answer = (
-                "已识别为复杂制造任务，完成以下任务拆解：\n"
-                + "\n".join(
-                    f"{i}. {name}" for i, name in enumerate(planned_agents, 1)
-                )
-                + "\n\n当前为 Day 1 规划阶段：已完成Agent识别与任务拆解；"
-                  "各业务Agent的实际调用与结果汇总将在后续阶段接入。"
-            )
-            logs = [
-                "Master Agent：识别到请求涉及多个业务领域。",
-                f"Task Planner：拆解为 {len(planned_agents)} 个子任务。",
-                "Agent Dispatcher：已生成调用顺序，尚未执行子任务。",
-            ]
-            log("多Agent任务拆解", q + " | " + "、".join(planned_agents))
-        else:
-            agent, answer, logs = run_agent(q)
+        agent, answer, logs = dispatch_agents(q)
         st.session_state.history.append((q,agent,answer,logs))
     for q0,agent,answer,logs in reversed(st.session_state.history):
         with st.chat_message("user"): st.write(q0)
