@@ -164,7 +164,164 @@ def calculate_bom_requirements():
 
     return list(result.values())
 
+def generate_dynamic_production_plan():
+    """综合订单优先级、BOM物料库存和设备状态生成动态排产建议"""
 
+    with db() as c:
+        orders = c.execute("""
+            SELECT id, product, quantity, due, priority, status
+            FROM orders
+        """).fetchall()
+
+        bom_rows = c.execute("""
+            SELECT product, sku, qty_per_unit
+            FROM bom
+        """).fetchall()
+
+        materials = c.execute("""
+            SELECT sku, name, stock, safety_stock,
+                   lead_days, supplier
+            FROM materials
+        """).fetchall()
+
+        equipment = c.execute("""
+            SELECT id, name, status, temperature,
+                   vibration, note
+            FROM equipment
+        """).fetchall()
+
+    # 建立物料库存字典
+    stock_map = {
+        m["sku"]: {
+            "name": m["name"],
+            "stock": float(m["stock"] or 0),
+            "safety_stock": float(m["safety_stock"] or 0),
+            "lead_days": m["lead_days"],
+            "supplier": m["supplier"]
+        }
+        for m in materials
+    }
+
+    # 建立产品BOM字典
+    bom_map = {}
+
+    for b in bom_rows:
+        bom_map.setdefault(b["product"], []).append({
+            "sku": b["sku"],
+            "qty_per_unit": float(b["qty_per_unit"])
+        })
+
+    # 订单优先级
+    priority_map = {
+        "高": 0,
+        "紧急": 0,
+        "普通": 1,
+        "低": 2
+    }
+
+    def due_rank(value):
+        value = str(value or "")
+        if "今天" in value:
+            return (0, value)
+        if "明天" in value:
+            return (1, value)
+        return (2, value)
+
+    sorted_orders = sorted(
+        orders,
+        key=lambda o: (
+            priority_map.get(str(o["priority"]), 1),
+            due_rank(o["due"])
+        )
+    )
+
+    # 仅在内存中模拟分配，不修改真实库存
+    remaining_stock = {
+        sku: data["stock"]
+        for sku, data in stock_map.items()
+    }
+
+    plan = []
+
+    for order in sorted_orders:
+
+        product = order["product"]
+        quantity = float(order["quantity"] or 0)
+        bom_items = bom_map.get(product, [])
+
+        reasons = []
+        requirements = []
+        can_produce = True
+
+        if not bom_items:
+            can_produce = False
+            reasons.append("未找到产品BOM关系")
+
+        # 检查该订单所需的全部物料
+        for b in bom_items:
+            sku = b["sku"]
+            required = quantity * b["qty_per_unit"]
+
+            if sku not in stock_map:
+                can_produce = False
+                reasons.append(f"{sku}未建立库存记录")
+                continue
+
+            available = remaining_stock[sku]
+
+            requirements.append({
+                "sku": sku,
+                "required": required
+            })
+
+            if available < required:
+                can_produce = False
+                shortage = required - available
+                reasons.append(
+                    f"{stock_map[sku]['name']}缺料{shortage:g}"
+                )
+
+        # 只有全部物料充足才模拟预留
+        if can_produce:
+            for item in requirements:
+                remaining_stock[item["sku"]] -= item["required"]
+
+            status = "可排产"
+            reason = "订单BOM物料需求满足"
+
+        else:
+            status = "暂缓排产"
+            reason = "；".join(reasons)
+
+        plan.append({
+            "订单编号": order["id"],
+            "产品": product,
+            "订单数量": quantity,
+            "优先级": order["priority"],
+            "交付时间": order["due"],
+            "排产建议": status,
+            "决策原因": reason
+        })
+
+    # 设备风险识别
+    equipment_alerts = []
+
+    abnormal_words = ["故障", "待检修", "停机", "维修", "异常"]
+
+    for e in equipment:
+        status = str(e["status"] or "")
+        note = str(e["note"] or "")
+
+        if any(word in status + note for word in abnormal_words):
+            equipment_alerts.append({
+                "设备": e["name"],
+                "设备状态": status,
+                "温度": e["temperature"],
+                "振动": e["vibration"],
+                "风险说明": note or "设备状态异常，请人工检查"
+            })
+
+    return plan, equipment_alerts
 
 def find_items(q):
     # 文本标准化
@@ -758,7 +915,66 @@ if st.button("开始BOM测试"):
         with db() as conn: st.dataframe([dict(x) for x in conn.execute("SELECT * FROM quality")], use_container_width=True, hide_index=True)
         st.markdown("**库存与供应商**")
         with db() as conn: st.dataframe([dict(x) for x in conn.execute("SELECT * FROM materials")], use_container_width=True, hide_index=True)
+    st.divider()
 
+st.subheader("动态生产计划与综合决策")
+
+st.write(
+    "系统综合订单优先级、交付时间、"
+    "BOM物料需求及设备状态，生成动态排产建议。"
+)
+
+if st.button("生成动态生产计划"):
+
+    plan, equipment_alerts = generate_dynamic_production_plan()
+
+    if plan:
+
+        st.success("动态生产计划生成成功！")
+
+        ready = sum(
+            1 for x in plan if x["排产建议"] == "可排产"
+        )
+
+        hold = len(plan) - ready
+
+        c1, c2, c3 = st.columns(3)
+
+        c1.metric("订单总数", len(plan))
+        c2.metric("建议排产", ready)
+        c3.metric("暂缓排产", hold)
+
+        st.write("### 订单排产建议")
+
+        st.dataframe(
+            plan,
+            use_container_width=True,
+            hide_index=True
+        )
+
+        st.write("### 设备风险预警")
+
+        if equipment_alerts:
+
+            st.warning("发现设备异常，需要优先检查。")
+
+            st.dataframe(
+                equipment_alerts,
+                use_container_width=True,
+                hide_index=True
+            )
+
+        else:
+            st.success("当前未发现符合异常规则的设备。")
+
+        st.info(
+            "以上为基于SQLite演示数据的模拟排产建议。"
+            "正式生产前仍需核实设备产能、工艺路线和物料供应情况。"
+        )
+
+    else:
+        st.warning("当前没有可用于排产的订单数据。")
+        
 with tabs[3]:
     st.subheader("Agent运行记录")
     with db() as conn: ev=conn.execute("SELECT * FROM events ORDER BY id DESC LIMIT 100").fetchall()
