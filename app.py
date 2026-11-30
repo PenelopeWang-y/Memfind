@@ -225,6 +225,62 @@ def classify(q):
 
 
 
+# -------------------- Multi-Agent Planner（Day 1） --------------------
+# 只负责识别复杂请求涉及哪些业务Agent；本阶段不执行多个Agent。
+AGENT_KEYWORDS = {
+    "设备运维Agent": [
+        "设备", "故障", "维修", "温度", "振动", "停机", "运维",
+        "装配线", "注塑机", "包装机"
+    ],
+    "供应链优化Agent": [
+        "库存", "采购", "供应商", "补货", "缺料", "安全库存",
+        "原材料", "物料不足", "库存不足"
+    ],
+    "质量检测Agent": [
+        "质量", "缺陷", "不良", "检测", "批次异常", "不良率",
+        "抽检", "瑕疵", "质量异常"
+    ],
+    "智能排产Agent": [
+        "排产", "订单", "交期", "产能", "生产计划", "插单",
+        "紧急订单", "延期"
+    ],
+    "空间记忆Agent": [
+        "在哪", "位置", "库位", "货架", "红色急件箱",
+        "寻址", "帮我找", "存放位置", "存在哪里"
+    ],
+}
+
+# 复杂任务中先检查设备与物料约束，再检查质量，最后形成排产建议。
+AGENT_EXECUTION_ORDER = [
+    "设备运维Agent",
+    "供应链优化Agent",
+    "质量检测Agent",
+    "智能排产Agent",
+    "空间记忆Agent",
+]
+
+
+def plan_agents(q):
+    """根据用户请求识别涉及的业务Agent，返回去重后的有序列表。"""
+    ql = str(q or "").strip().lower()
+    if not ql:
+        return []
+
+    selected = []
+    for agent in AGENT_EXECUTION_ORDER:
+        keywords = AGENT_KEYWORDS[agent]
+        if any(keyword.lower() in ql for keyword in keywords):
+            selected.append(agent)
+
+    # 兜底：沿用原有分类器，避免普通请求无法获得处理入口。
+    if not selected:
+        original_agent = classify(q)
+        if original_agent in AGENT_KEYWORDS:
+            selected = [original_agent]
+
+    return selected
+
+
 def run_agent(q):
     agent=classify(q)
     logs=[f"Master Agent：识别用户请求，初步分派至 {agent}。"]
@@ -290,11 +346,14 @@ def run_agent(q):
         answer="质量检测记录（演示数据）：\n"+ "\n".join([f"- {r['batch']}：抽检 {r['inspected']} 件，不良 {r['defects']} 件，缺陷：{r['defect_type']}，不良率 {r['defects']/max(1,r['inspected'])*100:.1f}%" for r in rows])
         answer += "\n建议优先复核不良数量较高的批次，并关联供应商、工序和设备记录进行追溯。"
         logs += ["质量Agent：统计批次抽检与缺陷记录。","质量规则：按不良数量排序，计算模拟不良率。"]
-    else:
+    elif agent == "供应链优化Agent":
         with db() as c: rows=c.execute("SELECT * FROM materials ORDER BY stock*1.0/CASE WHEN safety_stock=0 THEN 1 ELSE safety_stock END ASC").fetchall()
-        answer="库存与采购建议（演示数据）：\n"+ "\n".join([f"- {r['sku']} {r['name']}：库存 {r['stock']}，安全库存 {r['safety_stock']}，交期 {r['lead_days']}天，供应商：{r['supplier']}；"+("低于安全库存，建议评估补货" if r['stock']<r['safety_stock'] else "库存暂高于安全库存") for r in rows])
-        answer += "\n采购量需结合未来订单需求和供应商最小起订量进一步计算。"
+        answer="库存与采购建议（演示数据）：\\n"+ "\\n".join([f"- {r['sku']} {r['name']}：库存 {r['stock']}，安全库存 {r['safety_stock']}，交期 {r['lead_days']}天，供应商：{r['supplier']}；"+("低于安全库存，建议评估补货" if r['stock']<r['safety_stock'] else "库存暂高于安全库存") for r in rows])
+        answer += "\\n采购量需结合未来订单需求和供应商最小起订量进一步计算。"
         logs += ["供应链Agent：检查库存与安全库存阈值。","供应链规则：识别低于安全库存的物料。"]
+    else:
+        answer = "暂时无法识别具体业务类型。请补充设备、订单、库存、质量或物品位置等关键词。"
+        logs += ["Master Agent：未匹配到明确业务Agent，未调用业务模块。"]
     log(agent, q+" | "+answer[:500])
     return agent, answer, logs
 
@@ -331,7 +390,25 @@ with tabs[0]:
     if "history" not in st.session_state: st.session_state.history=[]
     q=st.chat_input("例如：帮我找红色急件箱，它在哪个货架？")
     if q:
-        agent, answer, logs=run_agent(q)
+        planned_agents = plan_agents(q)
+        if len(planned_agents) >= 2:
+            agent = "多Agent协同规划"
+            answer = (
+                "已识别为复杂制造任务，完成以下任务拆解：\n"
+                + "\n".join(
+                    f"{i}. {name}" for i, name in enumerate(planned_agents, 1)
+                )
+                + "\n\n当前为 Day 1 规划阶段：已完成Agent识别与任务拆解；"
+                  "各业务Agent的实际调用与结果汇总将在后续阶段接入。"
+            )
+            logs = [
+                "Master Agent：识别到请求涉及多个业务领域。",
+                f"Task Planner：拆解为 {len(planned_agents)} 个子任务。",
+                "Agent Dispatcher：已生成调用顺序，尚未执行子任务。",
+            ]
+            log("多Agent任务拆解", q + " | " + "、".join(planned_agents))
+        else:
+            agent, answer, logs = run_agent(q)
         st.session_state.history.append((q,agent,answer,logs))
     for q0,agent,answer,logs in reversed(st.session_state.history):
         with st.chat_message("user"): st.write(q0)
