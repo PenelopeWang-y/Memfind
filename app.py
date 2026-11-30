@@ -974,6 +974,8 @@ with col3:
             "待检修",
             "模拟故障：设备异常停机"
         )
+        st.success("包装机3号故障模拟成功！")
+        st.return()
 
 st.divider()
 
