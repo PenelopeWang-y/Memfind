@@ -281,6 +281,43 @@ def plan_agents(q):
     return selected
 
 
+def detect_agents(q):
+    """识别一句话中涉及的多个业务Agent"""
+
+    agent_keywords = {
+        "设备运维Agent": [
+            "设备", "故障", "维修", "温度",
+            "振动", "停机", "运维"
+        ],
+        "供应链优化Agent": [
+            "库存", "采购", "供应商",
+            "补货", "缺料", "安全库存",
+            "原材料"
+        ],
+        "智能排产Agent": [
+            "排产", "订单", "交期", "产能",
+            "生产计划", "插单"
+        ],
+        "质量检测Agent": [
+            "质量", "缺陷", "不良",
+            "检测", "批次异常", "抽检"
+        ],
+        "空间记忆Agent": [
+            "在哪", "位置", "库位", "货架",
+            "红色", "蓝色", "寻址"
+        ]
+    }
+
+    detected = []
+
+    for agent, keywords in agent_keywords.items():
+        if any(word in q for word in keywords):
+            detected.append(agent)
+
+    return detected
+
+
+
 def run_agent(q, forced_agent=None):
     agent = forced_agent or classify(q)
     logs=[f"Master Agent：识别用户请求，初步分派至 {agent}。"]
