@@ -375,14 +375,14 @@ def dispatch_agents(q):
             f"Agent Dispatcher：正在调用第 {index}/{len(planned)} 个子任务：{agent_name}。"
         )
         actual_agent, result, agent_logs = run_agent(q, forced_agent=agent_name)
-        sections.append(f"【{actual_agent}执行结果】\\n{result}")
+        sections.append(f"【{actual_agent}执行结果】\n{result}")
         combined_logs.extend(agent_logs)
 
     combined_logs.append("Master Agent：已收集全部子Agent结果并完成汇总。")
     combined_answer = (
-        "已完成多Agent协同分析。以下结果基于当前SQLite演示数据：\\n\\n"
-        + "\\n\\n".join(sections)
-        + "\\n\\n综合建议：先核实设备可用性与物料到货时间，再据此调整订单优先级和生产计划。"
+        "已完成多Agent协同分析。以下结果基于当前SQLite演示数据：\n\n"
+        + "\n\n".join(sections)
+        + "\n\n综合建议：先核实设备可用性与物料到货时间，再据此调整订单优先级和生产计划。"
     )
     log("多Agent协同执行", q + " | 已调用：" + "、".join(planned))
     return "多Agent协同执行", combined_answer, combined_logs
