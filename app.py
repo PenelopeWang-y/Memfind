@@ -541,7 +541,9 @@ def dispatch_agents(q):
     log("多Agent协同执行", q + " | 已调用：" + "、".join(planned))
     return "多Agent协同执行", combined_answer, combined_logs
 
+test_q = "明天有一个紧急订单，但是装配设备出现故障，原材料库存也不足"
 
+print("识别结果：", detect_agents(test_q))
 init_db()
 
 st.markdown("""
